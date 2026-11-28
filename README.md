@@ -131,6 +131,14 @@ pnpm exec wrangler login
 
    可选:在 Cloudflare 控制台为 Worker 绑定自有域名,再按同样方式访问管理页。
 
+## GitHub Actions 自动部署
+
+`M3PULATION/frequi` 的 `feat/cf-worker` 分支是生产发布分支。推送后，现有 CI 先跑测试、构建、类型检查和 Wrangler dry run，再把新版本发布到 `strc.kexu.win` 对应的现有 `frequi-terminal` Worker，并检查 `/healthz`。
+
+在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 配置 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN` 和 `ADMIN_PATH`。部署 token 需要目标账号的 **Workers Scripts Write** 权限，`ADMIN_PATH` 必须与生产 Worker 一致。发布沿用生产版本的 `BOTS_KV` 绑定和 Cloudflare 上的 `ADMIN_TOKEN`，域名继续由 Cloudflare 控制台管理。
+
+日常更新只需提交并推送到 `feat/cf-worker`。在 GitHub **Actions** 查看发布结果，必要时可在 Cloudflare Worker 的 **部署** 页面切回上一版本。
+
 ## 本地开发
 
 本地开发需要两个终端:一个跑 Workers,一个跑 Vite。Vite 会把 `/api`、`/local`、`/healthz` 和 `ADMIN_PATH`(默认 `/admin`)代理到 `127.0.0.1:8787`。若要使用自定义路径,请让 Workers 和 Vite 使用同一个值,并同步 `run_worker_first`:

@@ -8,10 +8,10 @@ on:
 permissions:
   contents: read
 
-# A new push to the same branch makes the previous run irrelevant.
+# Let an in-flight production deployment finish before starting another.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/feat/cf-worker' }}
 
 jobs:
   verify:
@@ -52,3 +52,32 @@ jobs:
       # The placeholder KV id in wrangler.jsonc is fine for a dry run.
       - name: Verify worker bundle
         run: pnpm --filter frequi-terminal exec wrangler deploy --dry-run
+
+      - name: Deploy frequi-terminal to Cloudflare
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feat/cf-worker' && github.repository == 'M3PULATION/frequi'
+        working-directory: terminal
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN_PATH: ${{ secrets.ADMIN_PATH }}
+        run: |
+          current_commit=$(git ls-remote --exit-code origin "$GITHUB_REF" | cut -f1)
+          if [[ "$current_commit" != "$GITHUB_SHA" ]]; then
+            echo "Skipping deployment because a newer commit is on $GITHUB_REF."
+            exit 0
+          fi
+
+          config="wrangler.ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          tag="github-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          node scripts/prepare-cloudflare-deploy.mjs "$config"
+          trap 'unlink "$config"' EXIT
+
+          # Version commands leave the Worker's dashboard-managed routes in place.
+          pnpm exec wrangler versions upload --config "$config" --keep-vars \
+            --tag "$tag" --message "GitHub commit $GITHUB_SHA"
+          pnpm exec wrangler versions deploy --config "$config" --yes \
+            --version-tag "$tag" --percentage 100 --message "GitHub commit $GITHUB_SHA"
+
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --max-time 15 \
+            https://strc.kexu.win/healthz | jq -e '.ok == true' >/dev/null
