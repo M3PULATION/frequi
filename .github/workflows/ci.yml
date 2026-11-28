@@ -51,7 +51,7 @@ jobs:
       # Validates the worker bundle, assets and vars without deploying.
       # The placeholder KV id in wrangler.jsonc is fine for a dry run.
       - name: Verify worker bundle
-        run: pnpm --filter frequi-terminal exec wrangler deploy --dry-run
+        run: pnpm --filter frequi-terminal exec wrangler versions upload --dry-run
 
       - name: Deploy frequi-terminal to Cloudflare
         if: github.event_name == 'push' && github.ref == 'refs/heads/feat/cf-worker' && github.repository == 'M3PULATION/frequi'

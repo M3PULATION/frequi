@@ -3,10 +3,7 @@
   "name": "frequi-terminal",
   "main": "worker/index.ts",
   "compatibility_date": "2025-09-01",
-  // Path that serves the config page and prefixes its API. Change it to your
-  // own private entry (for example "/my-private-entry"); the default works as-is.
-  // Deployers: do not commit your real admin path. Copy wrangler.local.jsonc.example
-  // to wrangler.local.jsonc (git-ignored) and deploy with `--config`.
+  // Default for local development. CI reads the production path from GitHub.
   "vars": {
     "ADMIN_PATH": "/admin"
   },
@@ -14,20 +11,15 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    // This static list cannot read vars.ADMIN_PATH, so it must be kept in sync
-    // by hand: if you change ADMIN_PATH above, change the two admin entries
-    // here to the same path (both the bare path and the "/*" variant).
+    // Keep both admin entries in sync with vars.ADMIN_PATH in local overrides.
+    // CI updates all three entries when preparing the production config.
     // The bare /api and /local entries let the worker answer an ADMIN_PATH
     // conflict explicitly instead of letting Assets serve the SPA.
     // /openapi.json is worker-owned too and must not fall through to the SPA.
     "run_worker_first": ["/api", "/api/*", "/local", "/local/*", "/healthz", "/healthz/*", "/openapi.json", "/admin", "/admin/*"]
   },
   "kv_namespaces": [
-    // Placeholder: create the namespace with
-    //   pnpm exec wrangler kv namespace create BOTS_KV
-    // then replace this value with the id it prints. `wrangler dev` accepts the
-    // placeholder (it uses local storage), but `wrangler deploy` needs the real id.
-    // For a real deployment keep the id in wrangler.local.jsonc instead.
+    // Local storage and CI dry runs use a placeholder. CI inherits the live KV ID.
     { "binding": "BOTS_KV", "id": "<your-kv-namespace-id>" }
   ]
 }

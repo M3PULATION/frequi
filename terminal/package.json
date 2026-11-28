@@ -6,7 +6,6 @@
     "dev": "vite",
     "dev:worker": "wrangler dev",
     "build": "tsc --noEmit && vite build",
-    "deploy:worker": "wrangler deploy",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json",
     "typecheck:worker": "tsc -p tsconfig.worker.json",
     "preview": "vite preview",

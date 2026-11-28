@@ -59,77 +59,8 @@
 - `terminal/worker/adminPage.ts`:自包含的管理页 HTML,不进入前端构建产物。
 - `terminal/src/`:React 前端,构建后写入 `terminal/dist`。
 - `terminal/wrangler.jsonc`:被 git 跟踪的模板配置,含 Worker、Assets 与 KV 绑定,但只放占位符(`ADMIN_PATH` 为 `/admin`,KV id 为 `<your-kv-namespace-id>`)。不要在这里填真实值。
-- `terminal/wrangler.local.jsonc.example`:本地配置示例。复制为 `terminal/wrangler.local.jsonc` 后填入你自己的真实值。
-- `terminal/wrangler.local.jsonc`:你自己的真实配置(管理路径、KV id),已在 `.gitignore` 中,**不要提交**。
-- 路由分发:`/api/*`、`/local/*`、`/healthz` 以及 `ADMIN_PATH`(默认 `/admin`)下的路径先交给 Worker;其余路径交给 Assets,SPA 回退到 `index.html`。注意 `run_worker_first` 是静态列表,必须与 `ADMIN_PATH` 手动保持一致。
-
-## 部署前置条件
-
-- 一个 Cloudflare 账号(免费版即可)。
-- Node.js 20+ 与 pnpm(`corepack enable` 可启用仓库声明的 pnpm 版本)。
-- 已通过 `wrangler login` 登录,或设置好 `CLOUDFLARE_API_TOKEN`。
-
-## 部署步骤
-
-以下命令都在 `terminal/` 目录执行。
-
-```bash
-cd terminal
-corepack enable
-pnpm install
-pnpm exec wrangler login
-```
-
-1. **创建 KV namespace**
-
-   先把示例复制成本地配置(后续的真实值都填在这里):
-
-   ```bash
-   cp wrangler.local.jsonc.example wrangler.local.jsonc
-   pnpm exec wrangler kv namespace create BOTS_KV
-   ```
-
-   命令会输出 namespace 的 `id`。把它填入 `wrangler.local.jsonc` 的 `kv_namespaces[0].id`;示例里是占位符 `<your-kv-namespace-id>`,部署前必须换成你自己的,否则 `wrangler deploy` 会因绑定无效而失败。被跟踪的 `wrangler.jsonc` 保留占位符即可,不要修改。`wrangler dev` 使用本地 KV,占位符不影响启动。
-
-2. **配置管理页路径(可选)**
-
-   `wrangler.local.jsonc` 的 `vars.ADMIN_PATH` 在示例里是 `/your-private-entry`(模板 `wrangler.jsonc` 里是占位的 `/admin`)。建议改成只有你知道的入口,例如 `/my-private-entry`。修改时 `wrangler.local.jsonc` 里**必须同步改两处**,否则请求到不了 Worker:
-
-   - `vars.ADMIN_PATH`
-   - `assets.run_worker_first` 中的两项(裸路径与 `/*` 变体),例如 `["/my-private-entry", "/my-private-entry/*"]`
-
-   `run_worker_first` 是静态配置,无法读取 `vars`,这是已知的成对修改点。使用 Vite 本地开发时,`terminal/vite.config.ts` 的代理也读取 `ADMIN_PATH` 环境变量,请用同一个值启动(见[本地开发](#本地开发))。
-
-3. **构建前端**
-
-   ```bash
-   pnpm build
-   ```
-
-   构建结果在 `terminal/dist`,Workers Assets 直接读取该目录。
-
-4. **设置管理令牌**
-
-   ```bash
-   pnpm exec wrangler secret put ADMIN_TOKEN
-   ```
-
-   令牌就是管理页的登录凭据。请使用足够长的随机值,例如 `openssl rand -base64 32`。不要把它写进仓库、任何 wrangler 配置文件或聊天记录。
-
-5. **部署**
-
-   ```bash
-   # 用本地配置部署(推荐)
-   pnpm exec wrangler deploy --config wrangler.local.jsonc --keep-vars
-   ```
-
-   `--keep-vars` 会保留只存在于 Cloudflare 的 `ADMIN_TOKEN` 密钥;不加它,部署可能清掉之前用 `wrangler secret put` 设置的 secret。不要直接运行 `wrangler deploy`(即 `pnpm deploy:worker`),它会读取被跟踪的模板 `wrangler.jsonc`,用占位值覆盖线上配置。
-
-6. **添加机器人**
-
-   打开 `https://<worker-name>.<your-subdomain>.workers.dev<ADMIN_PATH>`,例如示例配置里的 `https://<worker-name>.<your-subdomain>.workers.dev/your-private-entry`,或你改成 `/my-private-entry` 后的地址。输入 `ADMIN_TOKEN`,然后填写每台实盘的名称、地址、用户名和密码并保存。
-
-   可选:在 Cloudflare 控制台为 Worker 绑定自有域名,再按同样方式访问管理页。
+- 可选的本地 Wrangler 配置 `terminal/wrangler.local.jsonc` 已加入 `.gitignore`。
+- Worker 优先处理 `/api/*`、`/local/*`、`/healthz`、`/openapi.json` 和管理入口。部署时 CI 会同步管理入口及其 `run_worker_first` 规则。
 
 ## GitHub Actions 自动部署
 
@@ -137,17 +68,13 @@ pnpm exec wrangler login
 
 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 配置 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN` 和 `ADMIN_PATH`。部署 token 需要目标账号的 **Workers Scripts Write** 权限，`ADMIN_PATH` 必须与生产 Worker 一致。发布沿用生产版本的 `BOTS_KV` 绑定和 Cloudflare 上的 `ADMIN_TOKEN`，域名继续由 Cloudflare 控制台管理。
 
-日常更新只需提交并推送到 `feat/cf-worker`。在 GitHub **Actions** 查看发布结果，必要时可在 Cloudflare Worker 的 **部署** 页面切回上一版本。
+日常更新只需提交并推送到 `feat/cf-worker`。在 GitHub **Actions** 查看发布结果，必要时可在 Cloudflare Worker 的 **部署** 页面切回上一版本。机器人配置在生产站点的管理页维护。
 
 ## 本地开发
 
-本地开发需要两个终端:一个跑 Workers,一个跑 Vite。Vite 会把 `/api`、`/local`、`/healthz` 和 `ADMIN_PATH`(默认 `/admin`)代理到 `127.0.0.1:8787`。若要使用自定义路径,请让 Workers 和 Vite 使用同一个值,并同步 `run_worker_first`:
+使用 Node.js 22+ 和仓库声明的 pnpm 版本。
 
-```bash
-# wrangler.local.jsonc: vars.ADMIN_PATH 与 run_worker_first 都要改成 /my-private-entry
-ADMIN_PATH=/my-private-entry pnpm dev                # Vite
-pnpm exec wrangler dev --config wrangler.local.jsonc --var ADMIN_PATH:/my-private-entry  # Workers
-```
+在两个终端分别运行 Workers 和 Vite。Vite 会把 API、健康检查和管理入口（默认 `/admin`）代理到 `127.0.0.1:8787`。
 
 ```bash
 cd terminal
@@ -174,6 +101,8 @@ pnpm dev                                              # http://127.0.0.1:3001
 - 管理页:http://127.0.0.1:3001/admin (默认路径,经 Vite 代理;自定义时替换为你的 `ADMIN_PATH`)
 - 本地 KV 状态保存在 `terminal/.wrangler/`,`.dev.vars` 和 `.wrangler/` 都不会进入 git。
 
+要自定义本地管理路径，在 `terminal/` 下将 `wrangler.jsonc` 复制为 `wrangler.local.jsonc`，并同步修改 `vars.ADMIN_PATH` 和 `assets.run_worker_first` 中的两条管理路由。使用 `pnpm exec wrangler dev --config wrangler.local.jsonc` 启动 Worker，并给 Vite 的 `ADMIN_PATH` 环境变量设置同一路径。
+
 也可以不带前端、直接验证 Worker:
 
 ```bash
@@ -193,7 +122,6 @@ curl http://127.0.0.1:8787/local/bots
 | `pnpm build` | 前端类型检查并构建到 `dist/` |
 | `pnpm typecheck:worker` | 单独检查 Worker 代码 |
 | `pnpm test` | 运行 Vitest |
-| `pnpm exec wrangler deploy --config wrangler.local.jsonc --keep-vars` | 用本地配置部署到 Cloudflare |
 
 ## 配置与生效时间
 
@@ -252,13 +180,9 @@ Worker 从 Cloudflare 网络发起请求,不能访问你电脑上的 `127.0.0.1`
 
 先执行 `pnpm build` 生成 `terminal/dist`。
 
-**改了 `ADMIN_PATH` 后管理页 404,或返回了前端 SPA**
+**本地自定义管理路径返回前端 SPA**
 
-请求在到达 Worker 前被 Assets 接走了。请把 `wrangler.local.jsonc` 中 `assets.run_worker_first` 的两项(裸路径与 `/*`)改成同一个新路径,然后用 `--config wrangler.local.jsonc` 重新部署。这个列表是静态的,不会读取 `vars.ADMIN_PATH`。
-
-**`wrangler deploy` 报 KV namespace 不存在**
-
-`wrangler.local.jsonc` 里的 `kv_namespaces[0].id` 还是占位符 `<your-kv-namespace-id>`(被跟踪的 `wrangler.jsonc` 本来就只放占位符,不要改它)。先执行 `pnpm exec wrangler kv namespace create BOTS_KV`,把输出的真实 id 填进 `wrangler.local.jsonc`。`wrangler dev` 使用本地 KV,占位符也能启动;`deploy` 必须使用真实 id。
+检查本地配置中的 `vars.ADMIN_PATH` 与 `assets.run_worker_first`。管理路径本身和 `/*` 子路由都要匹配，并与 Vite 的 `ADMIN_PATH` 一致。
 
 **`/local/bots` 返回 `[]` 或全部离线**
 

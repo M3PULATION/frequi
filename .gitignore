@@ -27,5 +27,5 @@ yarn-error.log*
 .claude/*.local.json
 .claude/**/*.log
 
-# Local deployment config with real production values (admin path, KV id)
+# Private Wrangler overrides
 terminal/wrangler.local.jsonc
