@@ -5,6 +5,7 @@ import {
   createSeriesMarkers,
   HistogramSeries,
   LineStyle,
+  type AutoscaleInfo,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
@@ -112,6 +113,13 @@ export function CandleChart({ pair, timeframe, bars, volume, markers, priceLines
       borderVisible: false,
       wickUpColor: '#3fd68b',
       wickDownColor: '#ff5470',
+      autoscaleInfoProvider: (calculateVisibleRange: () => AutoscaleInfo | null) => {
+        const visible = calculateVisibleRange();
+        if (!visible?.priceRange) return visible;
+        const { minValue, maxValue } = visible.priceRange;
+        const pad = Math.max((maxValue - minValue) * 0.2, Math.abs(maxValue) * 0.002);
+        return { ...visible, priceRange: { minValue: minValue - pad, maxValue: maxValue + pad } };
+      },
     });
     const volumeSeries = chart.addSeries(
       HistogramSeries,
@@ -155,21 +163,6 @@ export function CandleChart({ pair, timeframe, bars, volume, markers, priceLines
     });
     syncBars(handles.candles, candleData, handles.bars.map((bar) => ({ ...bar, time: asTime(bar.time) })));
     syncBars(handles.volume, volumeData, handles.volumeBars.map((bar) => ({ ...bar, time: asTime(bar.time) })));
-    const visible = bars.slice(-140);
-    let low = Infinity;
-    let high = -Infinity;
-    for (const bar of visible) {
-      if (bar.low < low) low = bar.low;
-      if (bar.high > high) high = bar.high;
-    }
-    if (Number.isFinite(low) && Number.isFinite(high)) {
-      const pad = Math.max((high - low) * 0.2, high * 0.002);
-      handles.candles.applyOptions({
-        autoscaleInfoProvider: () => ({
-          priceRange: { minValue: low - pad, maxValue: high + pad },
-        }),
-      });
-    }
     if (!hadBars && candleData.length > 0) {
       const last = candleData.length - 1;
       let from = Math.max(0, last - 140);

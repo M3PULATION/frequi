@@ -1,22 +1,23 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
+import { lazy, useEffect, useState } from 'react';
+import { BrowserRouter, matchPath, Navigate, Route, Routes, useLocation } from 'react-router';
 
 import { AppShell } from '@/components/AppShell';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { TerminalProvider } from '@/hooks/useTerminal';
-import { BalancePage } from '@/pages/BalancePage';
 import { BotsPage } from '@/pages/BotsPage';
-import { ChartPage } from '@/pages/ChartPage';
-import { HistoryPage } from '@/pages/HistoryPage';
-import { LogsPage } from '@/pages/LogsPage';
-import { PairsPage } from '@/pages/PairsPage';
-import { PositionsPage } from '@/pages/PositionsPage';
-import { ProfitPage } from '@/pages/ProfitPage';
-import { SystemPage } from '@/pages/SystemPage';
 import { useListedBots } from '@/hooks/useListedBots';
 import { documentTitle } from '@/lib/title';
 import { useSession } from '@/stores/session';
+
+const BalancePage = lazy(() => import('@/pages/BalancePage').then((module) => ({ default: module.BalancePage })));
+const ChartPage = lazy(() => import('@/pages/ChartPage').then((module) => ({ default: module.ChartPage })));
+const HistoryPage = lazy(() => import('@/pages/HistoryPage').then((module) => ({ default: module.HistoryPage })));
+const LogsPage = lazy(() => import('@/pages/LogsPage').then((module) => ({ default: module.LogsPage })));
+const PairsPage = lazy(() => import('@/pages/PairsPage').then((module) => ({ default: module.PairsPage })));
+const PositionsPage = lazy(() => import('@/pages/PositionsPage').then((module) => ({ default: module.PositionsPage })));
+const ProfitPage = lazy(() => import('@/pages/ProfitPage').then((module) => ({ default: module.ProfitPage })));
+const SystemPage = lazy(() => import('@/pages/SystemPage').then((module) => ({ default: module.SystemPage })));
 
 function useHydratedSession() {
   const [hydrated, setHydrated] = useState(() => useSession.persist.hasHydrated());
@@ -55,8 +56,9 @@ function AppLayout() {
     if (location.pathname !== '/bots') return <Navigate to="/bots" replace />;
     return <BotsPage />;
   }
+  const trackTrades = Boolean(matchPath('/positions', location.pathname) || matchPath('/chart/*', location.pathname));
   return (
-    <TerminalProvider>
+    <TerminalProvider trackTrades={trackTrades}>
       <AppShell />
     </TerminalProvider>
   );
@@ -81,10 +83,10 @@ export function App() {
       <TooltipProvider>
         <BrowserRouter>
           <Routes>
+            <Route path="/" element={<Navigate to="/bots" replace />} />
             <Route path="/login" element={<Navigate to="/bots" replace />} />
             <Route element={<AppLayout />}>
               <Route path="bots" element={<BotsPage />} />
-              <Route index element={<Navigate to="/positions" replace />} />
               <Route path="positions" element={<PositionsPage />} />
               <Route path="history" element={<HistoryPage />} />
               <Route path="chart" element={<ChartPage />} />
@@ -95,7 +97,7 @@ export function App() {
               <Route path="logs" element={<LogsPage />} />
               <Route path="system" element={<SystemPage />} />
             </Route>
-            <Route path="*" element={<Navigate to="/positions" replace />} />
+            <Route path="*" element={<Navigate to="/bots" replace />} />
           </Routes>
         </BrowserRouter>
       </TooltipProvider>

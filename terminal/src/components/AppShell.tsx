@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import {
   Bot,
   CandlestickChart,
@@ -36,16 +36,16 @@ import { useTerminal } from '@/hooks/useTerminal';
 import { documentTitle } from '@/lib/title';
 import { useSession } from '@/stores/session';
 
-function DataLag({ updatedAt }: { updatedAt: number | null }) {
+function DataLag({ updatedAt }: { updatedAt: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const seconds = updatedAt == null ? null : Math.max(0, Math.floor((now - updatedAt) / 1000));
+  const seconds = Math.max(0, Math.floor((now - updatedAt) / 1000));
   return (
-    <Badge variant={seconds != null && seconds > 15 ? 'destructive' : 'outline'} data-testid="bot-state">
-      {seconds == null ? '—' : `${seconds} 秒`}
+    <Badge variant={seconds > 15 ? 'destructive' : 'outline'} data-testid="bot-state" title="持仓更新时间">
+      {`${seconds} 秒`}
     </Badge>
   );
 }
@@ -158,14 +158,16 @@ export function AppShell() {
             <Badge variant="outline" data-testid="bot-mode">
               {config ? (config.dry_run ? '模拟' : '实盘') : '…'}
             </Badge>
-            <DataLag updatedAt={terminal.dataUpdatedAt} />
+            {terminal.dataUpdatedAt != null ? <DataLag updatedAt={terminal.dataUpdatedAt} /> : null}
           </div>
         </header>
         {terminal.configError ? (
           <p className="border-b bg-destructive/10 px-4 py-2 text-sm text-destructive">{terminal.configError}</p>
         ) : null}
         <div className="min-h-0 flex-1 overflow-auto">
-          <Outlet />
+          <Suspense fallback={<p className="p-6 text-sm text-muted-foreground">正在加载页面…</p>}>
+            <Outlet />
+          </Suspense>
         </div>
       </SidebarInset>
     </SidebarProvider>

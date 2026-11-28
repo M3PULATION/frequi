@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 
 import { fetchPairCandles } from '@/api/candles';
@@ -6,6 +7,7 @@ import { fetchWhitelist, loadTradeWindow } from '@/api/insights';
 import { CandleChart, type ChartPriceLine } from '@/components/CandleChart';
 import { PageHeader } from '@/components/PageHeader';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { errorMessage } from '@/hooks/useBotClient';
 import { useTerminal } from '@/hooks/useTerminal';
@@ -13,18 +15,20 @@ import { barsFromCandles, candleTimeframe, markersForTrades } from '@/lib/candle
 import { CANDLE_POLL_MS, CHART_HISTORY_POLL_MS, formatNumber, formatPercentPoints, fractionDigits, profitTone, visibleInterval } from '@/lib/format';
 import { latestTradeRange } from '@/lib/trades';
 import { candleLimitForTrades } from '@/lib/levels';
-import { useMemo } from 'react';
+
+const RECENT_CANDLES = 400;
+const EXTENDED_CANDLES = 2_500;
+const EMPTY_CHART = { bars: [], volume: [] };
 
 export function ChartPage() {
   const terminal = useTerminal();
   const navigate = useNavigate();
   const { tradeId } = useParams();
+  const [expandedChart, setExpandedChart] = useState<string | null>(null);
   const tradesReady = !terminal.tradesLoading;
   const trade = terminal.trades.find((item) => String(item.trade_id) === tradeId) ?? null;
   const shouldUseOpenTrade = tradesReady && terminal.trades.length > 0 && !trade;
-  const timeframe =
-    candleTimeframe(terminal.config?.timeframe, trade?.timeframe) ??
-    (terminal.config?.timeframe && /^\d+[mhdwM]$/.test(terminal.config.timeframe) ? terminal.config.timeframe : null);
+  const timeframe = candleTimeframe(terminal.config?.timeframe, trade?.timeframe);
   const queryClient = useQueryClient();
   const totalKey = ['bot', terminal.bot.id, 'trade-total'] as const;
   const historyQuery = useQuery({
@@ -48,7 +52,7 @@ export function ChartPage() {
   const whitelistQuery = useQuery({
     queryKey: ['bot', terminal.bot.id, 'whitelist'],
     queryFn: () => fetchWhitelist(terminal.client),
-    enabled: tradesReady && !trade && !historyPair,
+    enabled: tradesReady && terminal.trades.length === 0 && !historyQuery.isPending && !historyPair,
   });
   const pair = trade?.pair ?? (!shouldUseOpenTrade ? historyPair ?? whitelistQuery.data?.whitelist?.[0] ?? null : null);
   const pairTrades = useMemo(() => {
@@ -62,19 +66,20 @@ export function ChartPage() {
     }
     return [...byId.values()];
   }, [historyQuery.data, pair, terminal.trades]);
-  const candleLimit = timeframe ? candleLimitForTrades(timeframe, pairTrades.map((item) => item.open_timestamp)) : 400;
+  const chartKey = JSON.stringify([terminal.bot.id, pair, timeframe]);
+  const candleLimit = expandedChart === chartKey ? EXTENDED_CANDLES : RECENT_CANDLES;
+  const candleKey = ['bot', terminal.bot.id, 'candles', pair, timeframe] as const;
   const candleQuery = useQuery({
-    queryKey: ['bot', terminal.bot.id, 'candles', pair, timeframe, candleLimit],
+    queryKey: [...candleKey, candleLimit],
     queryFn: () => fetchPairCandles(terminal.client, { pair: pair ?? '', timeframe: timeframe ?? '', limit: candleLimit }),
     enabled: Boolean(pair && timeframe),
+    staleTime: CANDLE_POLL_MS,
     refetchInterval: visibleInterval(CANDLE_POLL_MS),
   });
-
-  if (shouldUseOpenTrade && terminal.trades[0]) {
-    return <Navigate to={`/chart/${terminal.trades[0].trade_id}`} replace />;
-  }
-  const chart = candleQuery.data ? barsFromCandles(candleQuery.data) : { bars: [], volume: [] };
-  const markers = markersForTrades(
+  const recentData = queryClient.getQueryData<typeof candleQuery.data>([...candleKey, RECENT_CANDLES]);
+  const candleData = candleQuery.data ?? recentData;
+  const chart = useMemo(() => candleData ? barsFromCandles(candleData) : EMPTY_CHART, [candleData]);
+  const markers = useMemo(() => markersForTrades(
     pairTrades.map((item) => ({
       trade_id: item.trade_id,
       is_open: item.is_open,
@@ -86,7 +91,14 @@ export function ChartPage() {
       close_date: 'close_date' in item ? item.close_date : undefined,
     })),
     chart.bars,
-  );
+  ), [pairTrades, chart.bars]);
+
+  if (shouldUseOpenTrade && terminal.trades[0]) {
+    return <Navigate to={`/chart/${terminal.trades[0].trade_id}`} replace />;
+  }
+  const canExpand = Boolean(timeframe && recentData && candleLimit === RECENT_CANDLES &&
+    (recentData.length >= RECENT_CANDLES || candleLimitForTrades(timeframe, pairTrades.map((item) => item.open_timestamp)) > RECENT_CANDLES));
+  const resolvingPair = terminal.tradesLoading || historyQuery.isLoading || whitelistQuery.isLoading;
   const priceLines: ChartPriceLine[] = trade
     ? [
         {
@@ -107,6 +119,11 @@ export function ChartPage() {
   return (
     <section className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-3">
       <PageHeader title="图表">
+        {canExpand ? (
+          <Button variant="outline" size="sm" onClick={() => setExpandedChart(chartKey)}>
+            加载更早 K 线
+          </Button>
+        ) : null}
         {terminal.trades.length > 0 ? (
           <Select value={tradeId ?? ''} onValueChange={(value) => navigate(`/chart/${value}`)}>
             <SelectTrigger className="w-64 font-mono" aria-label="选择持仓">
@@ -125,8 +142,8 @@ export function ChartPage() {
       {!pair ? (
         <div className="grid flex-1 place-items-center">
           <p className="text-sm text-muted-foreground">
-            {terminal.tradesLoading ? '正在读取持仓…' : '这个策略还没有持仓或历史成交。'}
-            {!terminal.tradesLoading ? (
+            {resolvingPair ? '正在读取可用交易对…' : '这个策略还没有持仓或历史成交。'}
+            {!resolvingPair ? (
               <Link to="/positions" className="mx-1 underline">
                 查看持仓
               </Link>
@@ -147,7 +164,7 @@ export function ChartPage() {
           <div className="min-h-0 flex-1 overflow-hidden">
             {timeframe ? (
               <CandleChart
-                key={`${terminal.bot.id}:${pair}:${timeframe}`}
+                key={chartKey}
                 pair={pair}
                 timeframe={timeframe}
                 bars={chart.bars}

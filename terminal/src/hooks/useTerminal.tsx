@@ -24,7 +24,7 @@ type TerminalContextValue = {
 
 const TerminalContext = createContext<TerminalContextValue | null>(null);
 
-export function TerminalProvider({ children }: { children: ReactNode }) {
+export function TerminalProvider({ children, trackTrades }: { children: ReactNode; trackTrades: boolean }) {
   const selectedId = useSession((state) => state.selectedId);
   const catalog = useListedBots();
   const bot = catalog.data?.find((item) => item.id === selectedId) ?? null;
@@ -42,19 +42,16 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
   const tradesQuery = useQuery({
     queryKey: ['bot', botId, 'status'],
     queryFn: () => fetchOpenTrades(client),
-    enabled,
+    enabled: enabled && trackTrades,
     staleTime: FAST_POLL_MS,
     refetchInterval: visibleInterval(FAST_POLL_MS),
   });
 
   if (!bot) return null;
 
-  const dataUpdatedAt = [tradesQuery, configQuery].reduce<number | null>(
-    (latest, query) => (query.dataUpdatedAt > 0 && (latest == null || query.dataUpdatedAt > latest) ? query.dataUpdatedAt : latest),
-    null,
-  );
-  const reached = configQuery.isSuccess || tradesQuery.isSuccess;
-  const waiting = configQuery.isPending || tradesQuery.isPending;
+  const dataUpdatedAt = trackTrades ? tradesQuery.dataUpdatedAt || null : null;
+  const reached = configQuery.isSuccess || (trackTrades && tradesQuery.isSuccess);
+  const waiting = configQuery.isPending || (trackTrades && tradesQuery.isPending);
   const online = reached ? 'online' : waiting ? 'checking' : 'offline';
 
   const value: TerminalContextValue = {
