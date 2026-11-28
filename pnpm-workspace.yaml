@@ -5,9 +5,13 @@ minimumReleaseAge: 10080
 
 blockExoticSubdeps: true
 preferFrozenLockfile: true
+
+# The test suite uses the Node environment.
+overrides:
+  'vitest>happy-dom': '-'
+
 allowBuilds:
   '@parcel/watcher': true
   '@tailwindcss/oxide': true
   esbuild: true
-  vue-demi: true
   workerd: true
